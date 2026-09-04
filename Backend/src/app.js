@@ -18,21 +18,43 @@ const app = express();
 
 app.set("trust proxy", 1);
 
-const allowedOrigins = [
-  process.env.CLIENT_URL,
-  "http://localhost:5173",
-].filter(Boolean);
+const configuredOrigins = (process.env.CLIENT_URL || "")
+  .split(",")
+  .map((url) => url.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+const isOriginAllowed = (origin) => {
+  if (!origin) return true; // Mobile apps, curl, server-to-server
+  if (process.env.NODE_ENV !== "production") return true; // Development mode allows all origins
+
+  const cleanOrigin = origin.trim().replace(/\/+$/, "");
+
+  // Match configured origins (e.g. CLIENT_URL)
+  if (configuredOrigins.some((allowed) => allowed === cleanOrigin)) return true;
+
+  // Allow local development and testing origins
+  if (cleanOrigin.includes("localhost") || cleanOrigin.includes("127.0.0.1")) return true;
+
+  // Automatically allow any Vercel deployment domain (*.vercel.app)
+  if (cleanOrigin.endsWith(".vercel.app")) return true;
+
+  return false;
+};
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== "production") {
+      if (isOriginAllowed(origin)) {
         callback(null, true);
       } else {
-        callback(new Error(`Origin ${origin} not allowed by CORS`));
+        console.warn(`[CORS Blocked] Origin: ${origin}. Configured: ${process.env.CLIENT_URL}`);
+        callback(null, false);
       }
     },
     credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "Cookie", "X-Requested-With", "Accept"],
+    exposedHeaders: ["Set-Cookie"],
   }),
 );
 
